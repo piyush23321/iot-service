@@ -1,0 +1,45 @@
+import hashlib
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+
+from app.config import settings
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def hash_password(password: str) -> str:
+    # bcrypt has a 72-byte limit. Pre-hashing with sha256 avoids this.
+    pw_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return pwd_context.hash(pw_hash)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    # Try with SHA256 pre-hashing (new method for passwords > 72 bytes)
+    pw_hash = hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
+    if pwd_context.verify(pw_hash, hashed_password):
+        return True
+    
+    # Fallback: Try verifying the original password (old method / passwords <= 72 bytes)
+    try:
+        if pwd_context.verify(plain_password, hashed_password):
+            return True
+    except ValueError:
+        pass  # If the password is > 72 bytes, bcrypt will throw the ValueError again
+    
+    return False
+
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (
+        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
